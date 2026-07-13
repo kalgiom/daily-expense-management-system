@@ -1,0 +1,170 @@
+// این فایل ساختار دیتابیس پروژه را تعریف می‌کند.
+// راهنما: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ------------------------------------------------------------------
+// مدل‌های احراز هویت (ساختار مورد نیاز Better Auth)
+// ------------------------------------------------------------------
+
+model User {
+  id            String    @id @default(cuid())
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  role          String    @default("user") // "user" | "admin"
+  banned        Boolean   @default(false)
+  banReason     String?
+  banExpires    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  sessions Session[]
+  accounts Account[]
+
+  expenses      Expense[]
+  categories    Category[]
+  subCategories SubCategory[]
+  tips          Tip[]         @relation("TipAuthor")
+  moderatedTips Tip[]         @relation("TipModerator")
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime
+  token     String   @unique
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("verification")
+}
+
+// ------------------------------------------------------------------
+// مدل‌های اصلی برنامه
+// ------------------------------------------------------------------
+
+model Category {
+  id        String   @id @default(cuid())
+  name      String
+  icon      String?
+  isDefault Boolean  @default(false)
+  // userId خالی یعنی دسته‌بندی پیش‌فرض و مشترک بین همه کاربران است
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  subCategories SubCategory[]
+  expenses      Expense[]
+
+  // جلوگیری از ایجاد دسته‌ی تکراری:
+  // - یک دسته‌ی پیش‌فرض (userId=NULL) با یک نام فقط یک‌بار می‌تواند وجود داشته باشد
+  // - یک کاربر نمی‌تواند دو دسته‌ی شخصی هم‌نام داشته باشد
+  // - اما یک کاربر می‌تواند دسته‌ای هم‌نام با یک دسته‌ی پیش‌فرض داشته باشد
+  @@unique([name, isDefault, userId])
+  @@map("category")
+}
+
+model SubCategory {
+  id         String   @id @default(cuid())
+  name       String
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  isDefault  Boolean  @default(false)
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  expenses Expense[]
+
+  // جلوگیری از ایجاد زیردسته‌ی تکراری داخل یک دسته
+  @@unique([name, categoryId])
+  @@map("sub_category")
+}
+
+model Expense {
+  id            String       @id @default(cuid())
+  // مبلغ به تومان
+  amount        Int
+  description   String?
+  date          DateTime
+  userId        String
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categoryId    String
+  category      Category     @relation(fields: [categoryId], references: [id])
+  subCategoryId String?
+  subCategory   SubCategory? @relation(fields: [subCategoryId], references: [id])
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([userId, date])
+  @@map("expense")
+}
+
+enum TipStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model Tip {
+  id          String    @id @default(cuid())
+  content     String
+  // اگر true باشد، نام کاربر در نمایش عمومی «ناشناس» است
+  isAnonymous Boolean   @default(true)
+  status      TipStatus @default(PENDING)
+  userId      String
+  user        User      @relation("TipAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  moderatedBy String?
+  moderator   User?     @relation("TipModerator", fields: [moderatedBy], references: [id])
+  moderatedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@map("tip")
+}

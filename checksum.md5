@@ -1,0 +1,26 @@
+﻿; MD5 checksums created by TeraCopy
+; teracopy.com
+
+1E3C4A7B988590098154FD55F416E1DB *src\app\(auth)\layout.tsx
+127106993DB95D0A92A031641576FE87 *src\app\(auth)\register\page.tsx
+5ECD5A95D9641497831E1C4064C7EF99 *src\app\(dashboard)\categories\page.tsx
+07F9EEE5F1E1FA21B7F4CD5ABC15057E *src\app\(dashboard)\dashboard\page.tsx
+0FE1B9947914BEF30875E37A7FF02A8F *src\app\(dashboard)\expenses\page.tsx
+C9071A7C01320D07637F448280AFAEAB *src\app\(dashboard)\insights\page.tsx
+98F39E7E1BA2D3427B6EB224A61A93DD *src\app\(dashboard)\layout.tsx
+96E8873FBC9D44CC1D53E421B36F785E *src\app\(dashboard)\profile\page.tsx
+21F0E045D38A38D545D751A3701F39E5 *src\app\(dashboard)\reports\page.tsx
+ACB4BFFA9C6CC57A0781D95949E4C697 *src\app\(dashboard)\tips\page.tsx
+1904DE94F5362BEEDC269759CAD175F0 *src\app\api\auth\[...all]\route.ts
+F77D40346383933647140876E657A88B *src\app\globals.css
+6627B37ECEEF61DB773B2DF4AB0C0095 *src\app\layout.tsx
+569CA038162C56B7A4D10777618A9B53 *src\app\page.tsx
+03E6DCB7198F543419E03844F06C7B6B *src\components\layout\dashboard-shell.tsx
+5D33DC7D7651E4962A7D8B171B0FAB7A *src\components\layout\header.tsx
+57BC8CA8F7ADC224B8286D209765D7BA *src\components\layout\sidebar.tsx
+66E5A5B3D81DE04617D37D42AE48DAF7 *src\lib\auth-client.ts
+695E839F8CB057BCB945A2E096E73F10 *src\lib\auth.ts
+637FC29C78525EEAEF3AE8B4B0DCFCDE *src\lib\db.ts
+1E520AAA33F615DAD78E8F0FA1EB171E *src\lib\jalali.ts
+CBC794FDB2C47CB509DD3B30405441D7 *src\lib\utils.ts
+B2CF02AC280D439FDEC6CE892404A240 *src\middleware.ts

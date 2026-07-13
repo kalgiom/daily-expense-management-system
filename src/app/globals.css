@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-vazirmatn), ui-sans-serif, system-ui, sans-serif;
+
+  --color-background: #f8fafc;
+  --color-foreground: #0f172a;
+
+  --color-primary: #2563eb;
+  --color-primary-foreground: #ffffff;
+
+  --color-danger: #dc2626;
+  --color-success: #16a34a;
+  --color-muted: #64748b;
+}
+
+/* اعداد فارسی و اسکرول‌بار نازک، هماهنگ با کل رابط کاربری */
+* {
+  font-variant-numeric: normal;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+/* ═══════════════════ انیمیشن‌های سایدبار ═══════════════════ */
+
+/* آیتم‌های ناوبری — ورود متوالی از بالا */
+@keyframes nav-item-enter {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.nav-item {
+  animation: nav-item-enter 0.3s ease-out both;
+}
+
+/* آیکون — مقیاس نرم هنگام hover */
+.nav-item:hover .nav-icon {
+  transform: scale(1.15);
+}
+
+/* پنل سایدبار — ورود از راست */
+@keyframes sidebar-panel-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.sidebar-panel-enter {
+  animation: sidebar-panel-in 0.25s ease-out both;
+}
+
+/* پس‌زمینه تاریک — محو شدن */
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.sidebar-backdrop-enter {
+  animation: backdrop-in 0.2s ease-out both;
+}
+
+/* اورلی کامل */
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.sidebar-overlay-enter {
+  animation: overlay-in 0.2s ease-out both;
+}

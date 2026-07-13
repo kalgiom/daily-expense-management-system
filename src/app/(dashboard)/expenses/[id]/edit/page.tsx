@@ -1,0 +1,51 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { auth } from "@/lib/auth";
+import { headers } from "next/headers";
+import {
+  getExpenseById,
+  getCategoriesWithSubs,
+} from "@/lib/queries/expense-queries";
+import ExpenseForm from "@/components/expenses/expense-form";
+
+/* ═══════════════════ صفحه ویرایش هزینه ═══════════════════ */
+
+export const metadata = {
+  title: "ویرایش هزینه",
+};
+
+interface EditPageProps {
+  params: Promise<{ id: string }>;
+}
+
+export default async function EditExpensePage({ params }: EditPageProps) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) return null;
+
+  const { id } = await params;
+
+  /* دریافت هزینه + بررسی مالکیت */
+  const expense = await getExpenseById(id, session.user.id);
+  if (!expense) notFound();
+
+  const categories = await getCategoriesWithSubs(session.user.id);
+
+  return (
+    <div className="space-y-6 max-w-2xl mx-auto">
+      {/* breadcrumb */}
+      <nav className="flex items-center gap-1.5 text-sm text-muted">
+        <Link href="/expenses" className="hover:text-foreground transition-colors">
+          هزینه‌ها
+        </Link>
+        <span>/</span>
+        <span className="text-foreground font-medium">ویرایش</span>
+      </nav>
+
+      <ExpenseForm
+        categories={categories}
+        expense={expense}
+        isEdit
+      />
+    </div>
+  );
+}
