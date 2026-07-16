@@ -10,11 +10,6 @@
  *  ویژگی Idempotency:
  *  - چند بار اجرا شود، نتیجه نهایی همیشه یکسان است.
  *  - هیچ دسته‌ی تکراری ایجاد نمی‌کند.
- *  - از منطق find/update/create استفاده می‌کند (معادل upsert).
- *
- *  نکته: چون هنوز unique constraint روی (name, isDefault, userId) نداریم،
- *  از findFirst استفاده می‌کنیم. بعد از اضافه‌شدن unique constraint،
- *  می‌توان به upsert ارتقا داد.
  *
  *  نحوه اجرا (از ریشه‌ی پروژه):
  *    npm run db:seed
@@ -52,53 +47,8 @@ const logInfo = (m: string) => console.log(`${colors.cyan}ℹ${colors.reset} ${m
 const logStep = (m: string) =>
   console.log(`\n${colors.cyan}── ${m} ──${colors.reset}`);
 
-/* ═══════════════════ گام ۰: اطمینان از وجود partial unique index ═══════════════════ */
-
-/**
- * اطمینان از وجود partial unique index برای جلوگیری از دسته‌های پیش‌فرض تکراری.
- *
- * نکته‌ی مهم: SQLite در unique constraint، مقادیر NULL را متفاوت در نظر می‌گیرد
- * (NULL ≠ NULL). به همین دلیل، @@unique([name, isDefault, userId]) در schema.prisma
- * به‌تنهایی برای جلوگیری از دسته‌های پیش‌فرض تکراری کافی نیست (چون userId در
- * دسته‌های پیش‌فرض NULL است).
- *
- * راه‌حل: یک partial unique index فقط روی رکوردهایی که isDefault=1 AND userId IS NULL
- * هستند. این index با $executeRawUnsafe ایجاد می‌شود و idempotent است
- * (با DROP IF EXISTS + CREATE).
- */
-async function ensurePartialUniqueIndex() {
-  logStep("اطمینان از وجود partial unique index");
-
-  try {
-    /* ابتدا index قبلی را حذف کن (اگر وجود دارد) — idempotent */
-    await db.$executeRawUnsafe(
-      'DROP INDEX IF EXISTS "category_default_name_unique"'
-    );
-    /* سپس index جدید را ایجاد کن */
-    await db.$executeRawUnsafe(
-      'CREATE UNIQUE INDEX "category_default_name_unique" ON "category"("name") WHERE "isDefault" = 1 AND "userId" IS NULL'
-    );
-    logOk("partial unique index تضمین شد");
-  } catch (e) {
-    logInfo(
-      `partial index از قبل وجود دارد یا خطای غیربحرانی: ${(e as Error).message}`
-    );
-  }
-}
-
 /* ═══════════════════ گام ۱: Seed دسته‌بندی‌های پیش‌فرض ═══════════════════ */
 
-/**
- * ایجاد دسته‌بندی‌های پیش‌فرض استاندارد به‌صورت idempotent.
- *
- * منطق:
- *  - برای هر دسته‌ی استاندارد:
- *    - اگر دسته‌ای با همان نام + isDefault=true + userId=NULL وجود داشت → آیکون را به‌روزرسانی کن
- *    - در غیر این صورت → بسازش
- *  - برای هر زیردسته‌ی استاندارد:
- *    - اگر زیردسته‌ای با همان نام + categoryId وجود داشت → چیزی نکن
- *    - در غیر این صورت → بسازش
- */
 async function seedCategories() {
   logStep("ایجاد دسته‌بندی‌های پیش‌فرض استاندارد");
 
@@ -173,10 +123,6 @@ async function seedCategories() {
 
 /* ═══════════════════ گام ۲: Seed حساب ادمین ═══════════════════ */
 
-/**
- * ایجاد حساب ادمین به‌صورت idempotent.
- * اگر حساب وجود داشت، چیزی نمی‌کند.
- */
 async function seedAdmin() {
   logStep("ایجاد حساب ادمین نمونه");
 
@@ -217,15 +163,14 @@ async function printReport() {
   console.log(`  دسته‌بندی‌ها: ${catCount}`);
   console.log(`  زیردسته‌ها:  ${subCount}`);
 
-  /* بررسی یکپارچگی: آیا همه‌ی دسته‌ها استاندارد هستند؟ */
   const nonStandard = await db.category.findMany({
     where: { isDefault: true, userId: null, name: { notIn: [...STANDARD_CATEGORY_NAMES] } },
     select: { name: true },
   });
   if (nonStandard.length > 0) {
-    console.log(`  ⚠ دسته‌های پیش‌فرض غیر استاندارد: ${nonStandard.map((c) => c.name).join(", ")}`);
+    console.log(`  دسته‌های پیش‌فرض غیر استاندارد: ${nonStandard.map((c) => c.name).join(", ")}`);
   } else {
-    console.log(`  ✓ همه‌ی دسته‌های پیش‌فرض استاندارد هستند`);
+    console.log(`  همه‌ی دسته‌های پیش‌فرض استاندارد هستند`);
   }
 }
 
@@ -236,7 +181,6 @@ async function main() {
   console.log("  Seed اصلی پروژه (Idempotent)");
   console.log("═══════════════════════════════════════════════════");
 
-  await ensurePartialUniqueIndex();
   await seedCategories();
   await seedAdmin();
   await printReport();
@@ -244,7 +188,7 @@ async function main() {
 
 main()
   .catch((error) => {
-    console.error("❌ خطا در اجرای seed:", error);
+    console.error("خطا در اجرای seed:", error);
     process.exit(1);
   })
   .finally(async () => {

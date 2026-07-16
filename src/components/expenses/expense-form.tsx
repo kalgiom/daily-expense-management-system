@@ -10,21 +10,28 @@ import {
 } from "@/lib/validations/expense-schema";
 import { toJalaliInputValue } from "@/lib/jalali";
 import type { CategoryWithSubs } from "@/lib/queries/expense-queries";
+import type { PaymentMethodOption } from "@/lib/queries/payment-method-queries";
+import type { WalletSourceOption } from "@/lib/queries/wallet-queries";
 import { createExpense, updateExpense } from "@/lib/actions/expense-actions";
+import { formatToman } from "@/lib/utils";
 import JalaliDatePicker from "@/components/ui/jalali-date-picker";
 
 /* ═══════════════════ فرم مشترک ثبت / ویرایش هزینه ═══════════════════ */
 
 interface ExpenseFormProps {
   categories: CategoryWithSubs[];
+  paymentMethods: PaymentMethodOption[];
+  walletSources?: WalletSourceOption[];
   expense?: {
-    id: string;
-    amount: number;
-    description: string | null;
-    date: Date;
-    categoryId: string;
-    subCategoryId: string | null;
-  };
+  id: string;
+  amount: number;
+  description: string | null;
+  date: Date;
+  categoryId: string;
+  subCategoryId: string | null;
+  paymentMethod: string;
+  walletSourceId?: string | null;
+};
   isEdit?: boolean;
 }
 
@@ -33,6 +40,8 @@ const inputCls =
 
 export default function ExpenseForm({
   categories,
+  paymentMethods,
+  walletSources = [],
   expense,
   isEdit = false,
 }: ExpenseFormProps) {
@@ -54,12 +63,18 @@ export default function ExpenseForm({
       date: expense ? toJalaliInputValue(expense.date) : toJalaliInputValue(new Date()),
       categoryId: expense?.categoryId ?? "",
       subCategoryId: expense?.subCategoryId ?? "",
+      paymentMethod: expense?.paymentMethod ?? "OTHER",
+      walletSourceId: expense?.walletSourceId ?? "",
     },
   });
 
   const selectedCategoryId = watch("categoryId");
   const selectedCat = categories.find((c) => c.id === selectedCategoryId);
   const subCategories = selectedCat?.subCategories ?? [];
+
+  /* دسته‌بندی روش‌های پرداخت: پیش‌فرض و سفارشی */
+  const defaultMethods = paymentMethods.filter((m) => !m.isCustom);
+  const customMethods = paymentMethods.filter((m) => m.isCustom);
 
   /* وقتی دسته تغییر کرد، زیردسته ریست شود */
   const handleCategoryChange = (catId: string) => {
@@ -108,8 +123,8 @@ export default function ExpenseForm({
       </div>
 
       <div className="p-6 space-y-5">
-        {/* ─── ردیف ۱: مبلغ + دسته‌بندی ─── */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+        {/* ─── ردیف ۱: مبلغ + روش پرداخت + دسته‌بندی ─── */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
           {/* مبلغ */}
           <div>
             <label className="block text-sm font-medium text-foreground mb-1.5">
@@ -125,6 +140,41 @@ export default function ExpenseForm({
             />
             {errors.amount && (
               <p className="text-xs text-danger mt-1">{errors.amount.message}</p>
+            )}
+          </div>
+
+          {/* روش پرداخت */}
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1.5">
+              روش پرداخت <span className="text-danger">*</span>
+            </label>
+            <select
+              className={`${inputCls} ${errors.paymentMethod ? "border-danger" : ""}`}
+              {...register("paymentMethod")}
+            >
+              {/* روش‌های پیش‌فرض */}
+              {defaultMethods.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+              {/* جداکننده اگر روش سفارشی وجود دارد */}
+              {customMethods.length > 0 && defaultMethods.length > 0 && (
+                <option disabled value="" className="text-slate-400">
+                  ──────────
+                </option>
+              )}
+              {/* روش‌های سفارشی */}
+              {customMethods.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            {errors.paymentMethod && (
+              <p className="text-xs text-danger mt-1">
+                {errors.paymentMethod.message}
+              </p>
             )}
           </div>
 
@@ -162,7 +212,7 @@ export default function ExpenseForm({
             </label>
             <select
               className={inputCls}
-              value={watch("subCategoryId")}
+              value={watch("subCategoryId") ?? ""}
               onChange={(e) => setValue("subCategoryId", e.target.value)}
               disabled={!selectedCategoryId}
             >
@@ -181,11 +231,6 @@ export default function ExpenseForm({
               تاریخ <span className="text-danger">*</span>
             </label>
             <div className="flex gap-2">
-              {/* JalaliDatePicker از طریق watch/setValue به react-hook-form متصل است.
-                  در edit mode، expense.date (Date میلادی) توسط toJalaliInputValue
-                  به رشته‌ی شمسی "YYYY/MM/DD" تبدیل و در defaultValues قرار می‌گیرد.
-                  Date Picker این رشته را دریافت، نمایش می‌دهد، و هر تغییر را دوباره
-                  به همان فرمت برمی‌گرداند. */}
               <div className="flex-1">
                 <JalaliDatePicker
                   value={watch("date") ?? ""}
@@ -226,6 +271,23 @@ export default function ExpenseForm({
             </p>
           )}
         </div>
+
+        {/* ─── کسر از کیف پول (فقط اگر منبع مالی وجود داشته باشد) ─── */}
+        {walletSources.length > 0 && (
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-1.5">
+              کسر از کیف پول
+            </label>
+            <select className={inputCls} {...register("walletSourceId")}>
+              <option value="">بدون کسر از کیف پول</option>
+              {walletSources.map((ws) => (
+                <option key={ws.id} value={ws.id}>
+                  {ws.name} ({formatToman(ws.balance)})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {/* ─── خطای سرور ─── */}
         {serverError && (

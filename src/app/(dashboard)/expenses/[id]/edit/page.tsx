@@ -6,7 +6,11 @@ import {
   getExpenseById,
   getCategoriesWithSubs,
 } from "@/lib/queries/expense-queries";
+import { getPaymentMethodsForUser } from "@/lib/queries/payment-method-queries";
+import { getActiveWalletSources } from "@/lib/queries/wallet-queries";
+import { getAttachmentsByExpenseId } from "@/lib/queries/attachment-queries";
 import ExpenseForm from "@/components/expenses/expense-form";
+import AttachmentManager from "@/components/attachments/attachment-manager";
 
 /* ═══════════════════ صفحه ویرایش هزینه ═══════════════════ */
 
@@ -28,7 +32,13 @@ export default async function EditExpensePage({ params }: EditPageProps) {
   const expense = await getExpenseById(id, session.user.id);
   if (!expense) notFound();
 
-  const categories = await getCategoriesWithSubs(session.user.id);
+  /* دریافت دسته‌بندی‌ها + روش‌های پرداخت + منابع کیف پول + پیوست‌ها به‌صورت موازی */
+  const [categories, paymentMethods, walletSources, attachments] = await Promise.all([
+    getCategoriesWithSubs(session.user.id),
+    getPaymentMethodsForUser(session.user.id),
+    getActiveWalletSources(session.user.id),
+    getAttachmentsByExpenseId(id, session.user.id),
+  ]);
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto">
@@ -43,9 +53,14 @@ export default async function EditExpensePage({ params }: EditPageProps) {
 
       <ExpenseForm
         categories={categories}
+        paymentMethods={paymentMethods}
+        walletSources={walletSources}
         expense={expense}
         isEdit
       />
+
+      {/* مدیریت فایل‌های پیوست (فاز ۶) — فقط در حالت ویرایش */}
+      <AttachmentManager expenseId={id} initialAttachments={attachments} />
     </div>
   );
 }

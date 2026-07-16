@@ -22,7 +22,10 @@ export interface ExpenseRow {
 export interface ExpenseDetail extends ExpenseRow {
   categoryId: string;
   subCategoryId: string | null;
+  paymentMethod: string;
+  walletSourceId: string | null;
 }
+
 
 /** گزینه‌های مرتب‌سازی لیست هزینه‌ها */
 export type ExpenseSortOption =
@@ -43,6 +46,8 @@ export interface ExpenseQueryParams {
   minAmount?: number;
   /** حداکثر مبلغ (تومان) — عدد خام */
   maxAmount?: number;
+  /** روش پرداخت — پیش‌فرض یا شناسه سفارشی */
+  paymentMethod?: string;
   /** گزینه‌ی مرتب‌سازی — پیش‌فرض: "newest" */
   sort?: ExpenseSortOption;
 }
@@ -84,6 +89,7 @@ export async function getExpenses(
     search,
     minAmount,
     maxAmount,
+    paymentMethod,
     sort,
   } = params;
 
@@ -113,6 +119,11 @@ export async function getExpenses(
   /* ─── فیلتر جستجو در توضیح ─── */
   if (search) {
     where.description = { contains: search };
+  }
+
+  /* ─── فیلتر روش پرداخت ─── */
+  if (paymentMethod) {
+    where.paymentMethod = paymentMethod;
   }
 
   /* ─── فیلتر بازه مبلغ ─── */
@@ -164,16 +175,18 @@ export async function getExpenseById(
   return db.expense.findFirst({
     where: { id, userId },
     select: {
-      id: true,
-      amount: true,
-      description: true,
-      date: true,
-      createdAt: true,
-      categoryId: true,
-      subCategoryId: true,
-      category: { select: { id: true, name: true } },
-      subCategory: { select: { id: true, name: true } },
-    },
+  id: true,
+  amount: true,
+  description: true,
+  date: true,
+  createdAt: true,
+  categoryId: true,
+  subCategoryId: true,
+  paymentMethod: true,
+  walletSourceId: true,
+  category: { select: { id: true, name: true } },
+  subCategory: { select: { id: true, name: true } },
+},
   });
 }
 

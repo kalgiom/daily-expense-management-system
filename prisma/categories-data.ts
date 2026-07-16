@@ -118,6 +118,8 @@ export interface SampleExpenseDef {
   cat: string;
   sub?: string;
   daysAgo: number;
+  /** روش پرداخت — CASH | CARD | ONLINE | OTHER */
+  pay?: "CASH" | "CARD" | "ONLINE" | "OTHER";
 }
 
 /**
@@ -125,32 +127,32 @@ export interface SampleExpenseDef {
  * از نام دسته‌های استاندارد استفاده می‌کند.
  */
 export const CURRENT_MONTH_SAMPLE_EXPENSES: SampleExpenseDef[] = [
-  { desc: "خرید میوه از بازار", amount: 185000, cat: "خوراکی و نوشیدنی", sub: "میوه", daysAgo: 0 },
-  { desc: "شارژ کارت مترو", amount: 100000, cat: "حمل و نقل", sub: "مترو", daysAgo: 1 },
-  { desc: "قبض برق تیرماه", amount: 380000, cat: "قبوض و خدمات", sub: "برق", daysAgo: 2 },
-  { desc: "شام در رستوران", amount: 450000, cat: "خوراکی و نوشیدنی", sub: "رستوران", daysAgo: 3 },
-  { desc: "خرید کتاب برنامه‌نویسی", amount: 250000, cat: "آموزش", sub: "کتاب", daysAgo: 4 },
-  { desc: "بنزین ماشین", amount: 200000, cat: "حمل و نقل", sub: "بنزین", daysAgo: 5 },
-  { desc: "حق اشتراک اینترنت", amount: 150000, cat: "قبوض و خدمات", sub: "اینترنت", daysAgo: 7 },
-  { desc: "ویزیت دکتر", amount: 350000, cat: "بهداشت و سلامت", sub: "ویزیت دکتر", daysAgo: 8 },
-  { desc: "خرید ماست و پنیر", amount: 95000, cat: "خوراکی و نوشیدنی", sub: "نان و لبنیات", daysAgo: 9 },
-  { desc: "اسنپ تا محل کار", amount: 120000, cat: "حمل و نقل", sub: "تاکسی", daysAgo: 10 },
-  { desc: "تپسی برگشت", amount: 95000, cat: "حمل و نقل", sub: "تاکسی", daysAgo: 10 },
-  { desc: "خرید تیشرت", amount: 520000, cat: "خرید و پوشاک", sub: "لباس", daysAgo: 12 },
+  { desc: "خرید میوه از بازار", amount: 185000, cat: "خوراکی و نوشیدنی", sub: "میوه", daysAgo: 0, pay: "CASH" },
+  { desc: "شارژ کارت مترو", amount: 100000, cat: "حمل و نقل", sub: "مترو", daysAgo: 1, pay: "CARD" },
+  { desc: "قبض برق تیرماه", amount: 380000, cat: "قبوض و خدمات", sub: "برق", daysAgo: 2, pay: "ONLINE" },
+  { desc: "شام در رستوران", amount: 450000, cat: "خوراکی و نوشیدنی", sub: "رستوران", daysAgo: 3, pay: "CARD" },
+  { desc: "خرید کتاب برنامه‌نویسی", amount: 250000, cat: "آموزش", sub: "کتاب", daysAgo: 4, pay: "ONLINE" },
+  { desc: "بنزین ماشین", amount: 200000, cat: "حمل و نقل", sub: "بنزین", daysAgo: 5, pay: "CARD" },
+  { desc: "حق اشتراک اینترنت", amount: 150000, cat: "قبوض و خدمات", sub: "اینترنت", daysAgo: 7, pay: "ONLINE" },
+  { desc: "ویزیت دکتر", amount: 350000, cat: "بهداشت و سلامت", sub: "ویزیت دکتر", daysAgo: 8, pay: "CASH" },
+  { desc: "خرید ماست و پنیر", amount: 95000, cat: "خوراکی و نوشیدنی", sub: "نان و لبنیات", daysAgo: 9, pay: "CASH" },
+  { desc: "اسنپ تا محل کار", amount: 120000, cat: "حمل و نقل", sub: "تاکسی", daysAgo: 10, pay: "ONLINE" },
+  { desc: "تپسی برگشت", amount: 95000, cat: "حمل و نقل", sub: "تاکسی", daysAgo: 10, pay: "ONLINE" },
+  { desc: "خرید تیشرت", amount: 520000, cat: "خرید و پوشاک", sub: "لباس", daysAgo: 12, pay: "CARD" },
 ];
 
 /**
  * هزینه‌های نمونه‌ی ماه قبل شمسی.
  */
 export const PREVIOUS_MONTH_SAMPLE_EXPENSES: SampleExpenseDef[] = [
-  { desc: "قبض گاز خرداد", amount: 290000, cat: "قبوض و خدمات", sub: "گاز", daysAgo: 35 },
-  { desc: "خرید نان", amount: 45000, cat: "خوراکی و نوشیدنی", sub: "نان و لبنیات", daysAgo: 36 },
-  { desc: "سینما با دوستان", amount: 180000, cat: "سرگرمی و تفریح", sub: "سینما", daysAgo: 38 },
-  { desc: "خرید کفش ورزشی", amount: 890000, cat: "خرید و پوشاک", sub: "کفش", daysAgo: 40 },
-  { desc: "دوره آنلاین React", amount: 450000, cat: "آموزش", sub: "دوره آنلاین", daysAgo: 42 },
-  { desc: "بنزین", amount: 200000, cat: "حمل و نقل", sub: "بنزین", daysAgo: 45 },
-  { desc: "تنقلات مغازه", amount: 35000, cat: "خوراکی و نوشیدنی", sub: "تنقلات", daysAgo: 47 },
-  { desc: "قبض آب", amount: 75000, cat: "قبوض و خدمات", sub: "آب", daysAgo: 50 },
-  { desc: "اشتراک باشگاه", amount: 600000, cat: "بهداشت و سلامت", sub: "باشگاه", daysAgo: 52 },
-  { desc: "خرید لباس زمستانی", amount: 750000, cat: "خرید و پوشاک", sub: "لباس", daysAgo: 55 },
+  { desc: "قبض گاز خرداد", amount: 290000, cat: "قبوض و خدمات", sub: "گاز", daysAgo: 35, pay: "ONLINE" },
+  { desc: "خرید نان", amount: 45000, cat: "خوراکی و نوشیدنی", sub: "نان و لبنیات", daysAgo: 36, pay: "CASH" },
+  { desc: "سینما با دوستان", amount: 180000, cat: "سرگرمی و تفریح", sub: "سینما", daysAgo: 38, pay: "CARD" },
+  { desc: "خرید کفش ورزشی", amount: 890000, cat: "خرید و پوشاک", sub: "کفش", daysAgo: 40, pay: "CARD" },
+  { desc: "دوره آنلاین React", amount: 450000, cat: "آموزش", sub: "دوره آنلاین", daysAgo: 42, pay: "ONLINE" },
+  { desc: "بنزین", amount: 200000, cat: "حمل و نقل", sub: "بنزین", daysAgo: 45, pay: "CARD" },
+  { desc: "تنقلات مغازه", amount: 35000, cat: "خوراکی و نوشیدنی", sub: "تنقلات", daysAgo: 47, pay: "CASH" },
+  { desc: "قبض آب", amount: 75000, cat: "قبوض و خدمات", sub: "آب", daysAgo: 50, pay: "ONLINE" },
+  { desc: "اشتراک باشگاه", amount: 600000, cat: "بهداشت و سلامت", sub: "باشگاه", daysAgo: 52, pay: "CARD" },
+  { desc: "خرید لباس زمستانی", amount: 750000, cat: "خرید و پوشاک", sub: "لباس", daysAgo: 55, pay: "CARD" },
 ];

@@ -7,7 +7,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
 }
 
 // ------------------------------------------------------------------
@@ -33,8 +33,11 @@ model User {
   expenses      Expense[]
   categories    Category[]
   subCategories SubCategory[]
+  attachments   Attachment[]
   tips          Tip[]         @relation("TipAuthor")
   moderatedTips Tip[]         @relation("TipModerator")
+  customPaymentMethods CustomPaymentMethod[]
+  walletSources  WalletSource[]
 
   @@map("user")
 }
@@ -127,23 +130,101 @@ model SubCategory {
   @@map("sub_category")
 }
 
+// روش‌های پرداخت پیش‌فرض — برای هماهنگی با داده‌های قدیمی
+// روش‌های سفارشی در جدول custom_payment_method ذخیره می‌شوند
+enum PaymentMethod {
+  CASH     // نقدی
+  CARD     // کارت
+  ONLINE   // آنلاین
+  OTHER    // سایر
+}
+
+// روش‌های پرداخت سفارشی کاربر
+model CustomPaymentMethod {
+  id        String   @id @default(cuid())
+  name      String
+  isActive  Boolean  @default(true)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // جلوگیری از تکراری بودن نام برای یک کاربر
+  @@unique([name, userId])
+  @@map("custom_payment_method")
+}
+
+// منابع مالی کیف پول کاربر
+model WalletSource {
+  id          String    @id @default(cuid())
+  name        String
+  balance     Int       @default(0)  // موجودی به تومان
+  description String?
+  isActive    Boolean   @default(true)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expenses    Expense[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // جلوگیری از تکراری بودن نام برای یک کاربر
+  @@unique([name, userId])
+  @@map("wallet_source")
+}
+
 model Expense {
-  id            String       @id @default(cuid())
+  id            String   @id @default(cuid())
   // مبلغ به تومان
   amount        Int
   description   String?
   date          DateTime
+  // روش پرداخت — رشته‌ای برای پشتیبانی هم از enum قدیمی و هم از روش‌های سفارشی
+  // مقادیر پیش‌فرض: CASH, CARD, ONLINE, OTHER
+  // مقادیر سفارشی: شناسه CustomPaymentMethod (cuid)
+  paymentMethod String   @default("OTHER")
+  // شناسه منبع مالی — اگر null باشد از موجودی کل کسر نمی‌شود
+  walletSourceId String?
+  walletSource   WalletSource? @relation(fields: [walletSourceId], references: [id], onDelete: SetNull)
   userId        String
   user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   categoryId    String
   category      Category     @relation(fields: [categoryId], references: [id])
   subCategoryId String?
   subCategory   SubCategory? @relation(fields: [subCategoryId], references: [id])
+  attachments   Attachment[]
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
 
   @@index([userId, date])
   @@map("expense")
+}
+
+// ------------------------------------------------------------------
+// پیوست‌های هزینه (فاز ۶ — رسید، فاکتور و ...)
+// ------------------------------------------------------------------
+
+model Attachment {
+  id          String   @id @default(cuid())
+  // نام اصلی فایل آپلودی توسط کاربر
+  fileName    String
+  // نام ذخیره‌شده در دیسک (برای جلوگیری از تداخل و کاراکترهای غیرمجاز)
+  storedName  String
+  // مسیر نسبی فایل نسبت به پوشه uploads/
+  filePath    String
+  // حجم فایل به بایت
+  fileSize    Int
+  // MIME type فایل (مثلاً image/jpeg, application/pdf)
+  mimeType    String
+  // آیا کاربر تیک «حذف» را زده؟ (soft delete برای حفظ یکپارچگی داده)
+  expenseId   String
+  expense     Expense  @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+
+  @@index([expenseId])
+  @@index([userId])
+  @@map("attachment")
 }
 
 enum TipStatus {

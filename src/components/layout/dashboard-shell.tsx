@@ -5,6 +5,7 @@ import Sidebar from "./sidebar";
 import Header from "./header";
 
 interface User {
+  id: string;
   name: string;
   email: string;
   role: string;

@@ -177,6 +177,7 @@ function buildExpenses(
   description: string;
   amount: number;
   date: Date;
+  paymentMethod: "CASH" | "CARD" | "ONLINE" | "OTHER";
   userId: string;
   categoryId: string;
   subCategoryId?: string;
@@ -190,6 +191,7 @@ function buildExpenses(
     description: string;
     amount: number;
     date: Date;
+    paymentMethod: "CASH" | "CARD" | "ONLINE" | "OTHER";
     userId: string;
     categoryId: string;
     subCategoryId?: string;
@@ -211,6 +213,7 @@ function buildExpenses(
       description: item.desc,
       amount: item.amount,
       date,
+      paymentMethod: item.pay ?? "OTHER",
       userId,
       categoryId: catId,
       subCategoryId: subId,

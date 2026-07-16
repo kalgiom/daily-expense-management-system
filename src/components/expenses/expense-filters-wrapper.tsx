@@ -2,6 +2,7 @@
 
 import { Suspense } from "react";
 import type { CategoryWithSubs } from "@/lib/queries/expense-queries";
+import type { PaymentMethodOption } from "@/lib/queries/payment-method-queries";
 import ExpenseFilters from "./expense-filters";
 import ExpenseFiltersSkeleton from "../../app/(dashboard)/expenses/loading";
 
@@ -12,12 +13,14 @@ import ExpenseFiltersSkeleton from "../../app/(dashboard)/expenses/loading";
 
 export default function ExpenseFiltersWrapper({
   categories,
+  paymentMethods,
 }: {
   categories: CategoryWithSubs[];
+  paymentMethods: PaymentMethodOption[];
 }) {
   return (
     <Suspense fallback={<ExpenseFiltersSkeleton />}>
-      <ExpenseFilters categories={categories} />
+      <ExpenseFilters categories={categories} paymentMethods={paymentMethods} />
     </Suspense>
   );
 }

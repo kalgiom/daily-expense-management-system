@@ -6,6 +6,7 @@ import {
   getCategoriesWithSubs,
   type ExpenseSortOption,
 } from "@/lib/queries/expense-queries";
+import { getPaymentMethodsForUser } from "@/lib/queries/payment-method-queries";
 import ExpenseFiltersWrapper from "@/components/expenses/expense-filters-wrapper";
 import ExpenseTable from "@/components/expenses/expense-table";
 
@@ -55,6 +56,9 @@ export default async function ExpensesPage({
   const sort =
     sortParam && VALID_SORT_OPTIONS.includes(sortParam) ? sortParam : undefined;
 
+  /* اعتبارسنجی ساده paymentMethod — فقط رشته‌های غیرخالی */
+  const paymentMethod = params.pay?.trim() || undefined;
+
   const filters = {
     page,
     pageSize: PAGE_SIZE,
@@ -65,13 +69,15 @@ export default async function ExpensesPage({
     search: params.search || undefined,
     minAmount,
     maxAmount,
+    paymentMethod,
     sort,
   };
 
   /* دریافت داده‌ها به‌صورت موازی */
-  const [result, categories] = await Promise.all([
+  const [result, categories, paymentMethods] = await Promise.all([
     getExpenses(session.user.id, filters),
     getCategoriesWithSubs(session.user.id),
+    getPaymentMethodsForUser(session.user.id),
   ]);
 
   /* ساخت لینک pagination با حفظ فیلترها */
@@ -82,6 +88,7 @@ export default async function ExpensesPage({
     if (params.category) qs.set("category", params.category);
     if (params.sub) qs.set("sub", params.sub);
     if (params.search) qs.set("search", params.search);
+    if (params.pay) qs.set("pay", params.pay);
     if (minAmount) qs.set("minAmount", String(minAmount));
     if (maxAmount) qs.set("maxAmount", String(maxAmount));
     if (sort && sort !== "newest") qs.set("sort", sort);
@@ -89,7 +96,37 @@ export default async function ExpensesPage({
     const str = qs.toString();
     return str ? `/expenses?${str}` : "/expenses";
   }
+  function getPaginationPages(
+  current: number,
+  total: number
+): (number | "...")[] {
+  const pages: (number | "...")[] = [];
 
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+
+  pages.push(1);
+
+  if (current > 4) {
+    pages.push("...");
+  }
+
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+
+  for (let i = start; i <= end; i++) {
+    pages.push(i);
+  }
+
+  if (current < total - 3) {
+    pages.push("...");
+  }
+
+  pages.push(total);
+
+  return pages;
+}
   return (
     <div className="space-y-6">
       {/* ─── هدر ─── */}
@@ -125,7 +162,7 @@ export default async function ExpensesPage({
       </div>
 
       {/* ─── فیلترها ─── */}
-      <ExpenseFiltersWrapper categories={categories} />
+      <ExpenseFiltersWrapper categories={categories} paymentMethods={paymentMethods} />
 
       {/* ─── جدول ─── */}
       <ExpenseTable expenses={result.expenses} />
@@ -142,21 +179,28 @@ export default async function ExpensesPage({
             </Link>
           )}
 
-          {Array.from({ length: result.totalPages }, (_, i) => i + 1).map(
-            (p) => (
-              <Link
-                key={p}
-                href={buildPageUrl(p)}
-                className={`w-9 h-9 flex items-center justify-center text-sm rounded-lg transition-colors ${
-                  p === page
-                    ? "bg-primary text-white font-medium"
-                    : "border border-slate-200 hover:bg-slate-50"
-                }`}
-              >
-                {new Intl.NumberFormat("fa-IR").format(p)}
-              </Link>
-            )
-          )}
+          {getPaginationPages(page, result.totalPages).map((p, index) =>
+  p === "..." ? (
+    <span
+      key={`dots-${index}`}
+      className="px-3 py-2 text-sm text-slate-400"
+    >
+      ...
+    </span>
+  ) : (
+    <Link
+      key={p}
+      href={buildPageUrl(p)}
+      className={`w-9 h-9 flex items-center justify-center text-sm rounded-lg transition-colors ${
+        p === page
+          ? "bg-primary text-white font-medium"
+          : "border border-slate-200 hover:bg-slate-50"
+      }`}
+    >
+      {new Intl.NumberFormat("fa-IR").format(p)}
+    </Link>
+  )
+)}
 
           {page < result.totalPages && (
             <Link

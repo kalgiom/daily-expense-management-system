@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import type { CategoryWithSubs, ExpenseSortOption } from "@/lib/queries/expense-queries";
+import type { PaymentMethodOption } from "@/lib/queries/payment-method-queries";
 import JalaliDatePicker from "@/components/ui/jalali-date-picker";
 import AmountInput from "@/components/ui/amount-input";
 
@@ -10,6 +11,7 @@ import AmountInput from "@/components/ui/amount-input";
 
 interface ExpenseFiltersProps {
   categories: CategoryWithSubs[];
+  paymentMethods: PaymentMethodOption[];
 }
 
 /* گزینه‌های مرتب‌سازی برای نمایش در select */
@@ -20,7 +22,7 @@ const SORT_OPTIONS: { value: ExpenseSortOption; label: string }[] = [
   { value: "amount_asc", label: "کمترین مبلغ" },
 ];
 
-export default function ExpenseFilters({ categories }: ExpenseFiltersProps) {
+export default function ExpenseFilters({ categories, paymentMethods }: ExpenseFiltersProps) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -31,6 +33,7 @@ export default function ExpenseFilters({ categories }: ExpenseFiltersProps) {
   const [sub, setSub] = useState(sp.get("sub") ?? "");
   const [from, setFrom] = useState(sp.get("from") ?? "");
   const [to, setTo] = useState(sp.get("to") ?? "");
+  const [paymentMethod, setPaymentMethod] = useState(sp.get("pay") ?? "");
 
   /* مقادیر مبلغ — به‌صورت number یا string خالی */
   const minAmountParam = sp.get("minAmount");
@@ -72,6 +75,7 @@ export default function ExpenseFilters({ categories }: ExpenseFiltersProps) {
     if (typeof maxAmount === "number" && maxAmount > 0) {
       params.set("maxAmount", String(maxAmount));
     }
+    if (paymentMethod) params.set("pay", paymentMethod);
     /* sort فقط اگر غیر از پیش‌فرض باشد در URL گذاشته می‌شود */
     if (sort && sort !== "newest") params.set("sort", sort);
     const qs = params.toString();
@@ -87,6 +91,7 @@ export default function ExpenseFilters({ categories }: ExpenseFiltersProps) {
     setMinAmount("");
     setMaxAmount("");
     setSort("newest");
+    setPaymentMethod("");
     router.push(pathname);
   }
 
@@ -97,13 +102,18 @@ export default function ExpenseFilters({ categories }: ExpenseFiltersProps) {
     sub ||
     from ||
     to ||
+    paymentMethod ||
     (typeof minAmount === "number" && minAmount > 0) ||
     (typeof maxAmount === "number" && maxAmount > 0) ||
     sort !== "newest";
 
   /* کلاس‌های مشترک input — هماهنگ با JalaliDatePicker و AmountInput */
   const inputCls =
-    "w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors";
+    "w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-colors"
+
+  /* دسته‌بندی روش‌های پرداخت */
+  const defaultMethods = paymentMethods.filter((m) => !m.isCustom);
+  const customMethods = paymentMethods.filter((m) => m.isCustom);
 
   return (
     <form
@@ -111,9 +121,9 @@ export default function ExpenseFilters({ categories }: ExpenseFiltersProps) {
       className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 lg:p-5"
     >
       {/* ─── ردیف اول فیلترها ─── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
         {/* ─── جستجو (۲ ستون) ─── */}
-        <div className="sm:col-span-2">
+        <div className="xl:col-span-1">
           <label className="block text-xs font-medium text-muted mb-1.5">
             جستجو در عنوان
           </label>
@@ -165,34 +175,37 @@ export default function ExpenseFilters({ categories }: ExpenseFiltersProps) {
           </select>
         </div>
 
-        {/* ─── حداقل مبلغ ─── */}
+        {/* ─── روش پرداخت ─── */}
         <div>
           <label className="block text-xs font-medium text-muted mb-1.5">
-            حداقل مبلغ (تومان)
+            روش پرداخت
           </label>
-          <AmountInput
-            value={minAmount}
-            onChange={setMinAmount}
-            placeholder="مثلاً 100,000"
-            ariaLabel="حداقل مبلغ"
-          />
-        </div>
-
-        {/* ─── حداکثر مبلغ ─── */}
-        <div>
-          <label className="block text-xs font-medium text-muted mb-1.5">
-            حداکثر مبلغ (تومان)
-          </label>
-          <AmountInput
-            value={maxAmount}
-            onChange={setMaxAmount}
-            placeholder="مثلاً 500,000"
-            ariaLabel="حداکثر مبلغ"
-          />
+          <select
+            value={paymentMethod}
+            onChange={(e) => setPaymentMethod(e.target.value)}
+            className={inputCls}
+          >
+            <option value="">همه روش‌ها</option>
+            {defaultMethods.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+            {customMethods.length > 0 && defaultMethods.length > 0 && (
+              <option disabled value="" className="text-slate-400">
+                ──────────
+              </option>
+            )}
+            {customMethods.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
-      {/* ─── ردیف دوم: بازه تاریخ + مرتب‌سازی ─── */}
+      {/* ─── ردیف دوم: بازه تاریخ + مبلغ + مرتب‌سازی ─── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mt-4">
         {/* ─── از تاریخ (شمسی) ─── */}
         <div className="sm:col-span-1">
@@ -217,6 +230,32 @@ export default function ExpenseFilters({ categories }: ExpenseFiltersProps) {
             onChange={setTo}
             placeholder="1405/04/31"
             ariaLabel="تا تاریخ"
+          />
+        </div>
+
+        {/* ─── حداقل مبلغ ─── */}
+        <div>
+          <label className="block text-xs font-medium text-muted mb-1.5">
+            حداقل مبلغ (تومان)
+          </label>
+          <AmountInput
+            value={minAmount}
+            onChange={setMinAmount}
+            placeholder="مثلاً 100,000"
+            ariaLabel="حداقل مبلغ"
+          />
+        </div>
+
+        {/* ─── حداکثر مبلغ ─── */}
+        <div>
+          <label className="block text-xs font-medium text-muted mb-1.5">
+            حداکثر مبلغ (تومان)
+          </label>
+          <AmountInput
+            value={maxAmount}
+            onChange={setMaxAmount}
+            placeholder="مثلاً 500,000"
+            ariaLabel="حداکثر مبلغ"
           />
         </div>
 

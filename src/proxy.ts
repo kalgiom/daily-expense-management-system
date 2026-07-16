@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
 
-// نکته مهم: این فایل فقط یک لایه UX برای ریدایرکت سریع است، نه لایه امنیتی.
-// proxy فقط وجود کوکی نشست را بررسی می‌کند
-// بررسی واقعی هویت و نقش کاربر باید در هر Server Action و Route Handler
-// به‌صورت جداگانه از طریق auth.api.getSession() انجام شود.
-
+// مسیرهای احراز هویت — کاربر واردشده نباید این صفحات را ببیند
 const AUTH_PAGES = ["/login", "/register"];
+
+// پیشوندهای مسیرهای محافظت‌شده — کاربر باید وارد شده باشد
 const PROTECTED_PREFIX = [
   "/dashboard",
   "/expenses",
@@ -25,15 +23,34 @@ export function proxy(request: NextRequest) {
   const isAuthPage = AUTH_PAGES.some((p) => pathname.startsWith(p));
   const isProtected = PROTECTED_PREFIX.some((p) => pathname.startsWith(p));
 
+  // کاربر وارد نشده و مسیر محافظت‌شده است → ریدایرکت به ورود
   if (!sessionCookie && isProtected) {
-    return NextResponse.redirect(new URL("/login", request.url));
+    const loginUrl = new URL("/login", request.url);
+    loginUrl.searchParams.set("callbackUrl", pathname);
+    return NextResponse.redirect(loginUrl);
   }
 
+  // کاربر وارد شده و در صفحه ورود/ثبت‌نام است → ریدایرکت به داشبورد
   if (sessionCookie && isAuthPage) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 
-  return NextResponse.next();
+  // افزودن هدرهای امنیتی برای همه پاسخ‌ها
+  const response = NextResponse.next();
+
+  // جلوگیری از clickjacking
+  response.headers.set("X-Frame-Options", "DENY");
+
+  // جلوگیری از MIME sniffing
+  response.headers.set("X-Content-Type-Options", "nosniff");
+
+  // فعال‌سازی XSS Protection
+  response.headers.set("X-XSS-Protection", "1; mode=block");
+
+  // Referrer Policy
+  response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+
+  return response;
 }
 
 export const config = {

@@ -112,10 +112,7 @@ export async function createCategory(
 
   const { name, icon } = parsed.data;
 
-  /* ۳. بررسی duplicate در سطح application
-   *    نکته: SQLite با NULL در unique constraint رفتار غیرقابل اعتمادی دارد،
-   *    به همین دلیل علاوه بر unique constraint دیتابیس، اینجا هم بررسی می‌کنیم.
-   *    این defense in depth است. */
+  /* ۳. بررسی duplicate در سطح application (defense in depth) */
   const existing = await db.category.findFirst({
     where: {
       name,

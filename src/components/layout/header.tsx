@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { signOut } from "@/lib/auth-client";
 
 interface HeaderProps {
   user: {
+    id: string;
     name: string;
     email: string;
     role: string;
@@ -41,8 +43,11 @@ export default function Header({ user, onMenuToggle }: HeaderProps) {
 
       {/* سمت چپ — اطلاعات کاربر */}
       <div className="flex items-center gap-3">
-        {/* آواتار + نام */}
-        <div className="flex items-center gap-2.5">
+        {/* آواتار + نام — لینک به پروفایل */}
+        <Link
+          href="/profile"
+          className="flex items-center gap-2.5 rounded-lg hover:bg-slate-50 px-1.5 py-1 -mx-1.5 transition-colors cursor-pointer"
+        >
           <div className="w-9 h-9 bg-primary/10 rounded-full flex items-center justify-center">
             <span className="text-primary font-bold text-sm">
               {user.name?.charAt(0) ?? "?"}
@@ -56,7 +61,7 @@ export default function Header({ user, onMenuToggle }: HeaderProps) {
               {user.email}
             </p>
           </div>
-        </div>
+        </Link>
 
         {/* جداکننده */}
         <div className="w-px h-8 bg-slate-200 hidden sm:block" />

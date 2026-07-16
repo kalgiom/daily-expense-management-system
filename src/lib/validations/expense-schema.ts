@@ -28,7 +28,22 @@ export const expenseFormSchema = z.object({
 
   categoryId: z.string().min(1, "دسته‌بندی الزامی است"),
 
-  subCategoryId: z.string().optional().default(""),
+subCategoryId: z
+  .string()
+  .optional()
+  .nullable()
+  .default(""),
+
+paymentMethod: z
+  .string()
+  .min(1, "روش پرداخت الزامی است")
+  .default("OTHER"),
+
+walletSourceId: z
+  .string()
+  .optional()
+  .default(""),
+
 });
 
 export type ExpenseFormValues = z.infer<typeof expenseFormSchema>;

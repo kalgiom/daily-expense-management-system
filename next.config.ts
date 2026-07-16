@@ -1,9 +1,29 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Puppeteer از Chromium داخلی برای رندر PDF استفاده می‌کند؛
-  // این پکیج باید سمت سرور اجرا شود، نه در باندل کلاینت.
-  serverExternalPackages: ["puppeteer", "exceljs"],
+  serverExternalPackages: [
+    "exceljs",
+    "pdfmake",
+    "@foliojs-fork/fontkit",
+  ],
+
+  outputFileTracingExcludes: {
+    "*": [
+      "uploads/**",
+      "src/fonts/**",
+    ],
+  },
+
+  // تنظیمات امنیتی برای تولید
+  poweredByHeader: false,
+
+  // تصاویر
+  images: {
+    remotePatterns: [],
+  },
+
+  // فشرده‌سازی پاسخ‌ها
+  compress: true,
 };
 
 export default nextConfig;
