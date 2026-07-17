@@ -1,94 +1,28 @@
 /**
  * ════════════════════════════════════════════════════════════════
- *  اسکریپت پاکسازی دسته‌بندی‌های تکراری (یکبار اجرا)
+ *  اسکریپت پاکسازی دسته‌بندی‌های تکراری — سازگار با PostgreSQL
  * ════════════════════════════════════════════════════════════════
  *
+ *  این نسخه، وابستگی SQLite را حذف می‌کند و با Prisma + PostgreSQL اجرا می‌شود.
  *  هدف:
- *  - پاکسازی رکوردهای تکراری Category و SubCategory از دیتابیس فعلی
- *  - حفظ همه‌ی Expenseها (هیچ Expense‌ای حذف نمی‌شود)
- *  - ادغام دسته‌های مترادف به یک دسته‌ی استاندارد
- *
- *  الگوریتم:
- *  ۱. پشتیبان‌گیری از dev.db → dev.db.backup-{timestamp}
- *  ۲. ساخت/بازگرداندن دسته‌های استاندارد ۹‌گانه (اگر نبودند، ساخته می‌شوند)
- *  ۳. برای هر دسته‌ی غیر استاندارد:
- *     - نرمال‌سازی نام → نام استاندارد
- *     - انتخاب دسته‌ی اصلی (دسته‌ی استاندارد)
- *     - انتقال Expenseها از دسته‌ی قدیمی به دسته‌ی اصلی
- *     - انتقال/ادغام SubCategoryها
- *     - حذف دسته‌ی قدیمی
- *  ۴. پاکسازی SubCategory‌های تکراری داخل یک دسته‌ی استاندارد
- *
- *  همه‌ی عملیات در یک transaction اجرا می‌شود.
- *  اگر خطایی رخ دهد، rollback می‌شود و هیچ تغییری اعمال نمی‌گردد.
+ *  - ادغام دسته‌ها و زیردسته‌های تکراریِ دیتای سیستمی (userId = null)
+ *  - حفظ Expenseها با جابه‌جایی به رکوردهای استاندارد
+ *  - تضمین وجود ۹ دسته‌ی استاندارد و زیردسته‌های آن‌ها
  *
  *  نحوه اجرا (از ریشه‌ی پروژه):
  *    npx tsx prisma/cleanup-duplicates.ts
+ *
+ *  نکته:
+ *  - این اسکریپت فایل دیتابیس محلی را کپی نمی‌کند، چون PostgreSQL فایل
+ *    قابل‌کپی ندارد. اگر می‌خواهید روی دیتابیس واقعی اجرا کنید، قبلش backup
+ *    مناسب از سرویس میزبان بگیرید.
  */
 
-import * as fs from "fs";
-import * as path from "path";
-import * as dotenv from "dotenv";
+import { db } from "../src/lib/db";
+import type { Prisma } from "../src/generated/prisma/client";
+import { DEFAULT_CATEGORIES, normalizeCategoryName } from "./categories-data";
 
-/* بارگذاری .env از مسیر ریشه‌ی پروژه (relative به این فایل).
-   override:true برای اینکه مقادیر موجود در process.env را با مقادیر
-   فایل .env جایگزین کند (در صورت وجود .env در مسیرهای parent). */
-dotenv.config({ path: path.resolve(__dirname, "../.env"), override: true });
-
-import { PrismaClient, type Prisma } from "../src/generated/prisma/client";
-import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
-import {
-  DEFAULT_CATEGORIES,
-  normalizeCategoryName,
-  STANDARD_CATEGORY_NAMES,
-} from "./categories-data";
-
-/* نوع تراکنش — از Prisma.TransactionClient استفاده می‌کنیم تا با
-   callback غیرهم‌نوع در $transaction سازگار باشد. */
 type Tx = Prisma.TransactionClient;
-
-/* ═══════════════════ راه‌اندازی Prisma ═══════════════════ */
-
-const adapter = new PrismaBetterSqlite3({
-  url: process.env.DATABASE_URL || "file:./dev.db",
-});
-const db = new PrismaClient({ adapter });
-
-/* ═══════════════════ پشتیبان‌گیری ═══════════════════ */
-
-/**
- * ایجاد یک کپی پشتیبان از فایل دیتابیس.
- * مسیر فایل از DATABASE_URL استخراج می‌شود.
- */
-function backupDatabase(): string {
-  const dbUrl = process.env.DATABASE_URL || "file:./dev.db";
-  const dbPath = dbUrl.replace(/^file:/, "");
-
-  if (!fs.existsSync(dbPath)) {
-    throw new Error(`فایل دیتابیس یافت نشد: ${dbPath}`);
-  }
-
-  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const backupPath = `${dbPath}.backup-${timestamp}`;
-
-  fs.copyFileSync(dbPath, backupPath);
-  console.log(`📦 پشتیبان‌گیری شد: ${backupPath}\n`);
-
-  return backupPath;
-}
-
-/* ═══════════════════ نوع‌های کمکی ═══════════════════ */
-
-interface CategoryWithStats {
-  id: string;
-  name: string;
-  isDefault: boolean;
-  userId: string | null;
-  expenseCount: number;
-  subCategories: { id: string; name: string }[];
-}
-
-/* ═══════════════════ لاگ‌گذاری رنگی ═══════════════════ */
 
 const colors = {
   reset: "\x1b[0m",
@@ -115,356 +49,312 @@ function logStep(msg: string) {
   console.log(`\n${colors.cyan}── ${msg} ──${colors.reset}`);
 }
 
-/* ═══════════════════ تضمین وجود دسته‌های استاندارد ═══════════════════ */
+type StandardCategoryMap = Map<string, string>; // normalized category name -> category id
 
-/**
- * این تابع مطمئن می‌شود که هر ۹ دسته‌ی استاندارد با isDefault=true
- * و userId=NULL در دیتابیس وجود دارند. اگر نبودند، ساخته می‌شوند.
- *
- * نکته: اگر دسته‌ی استاندارد با isDefault=true اما با userId غیرNULL
- * وجود داشت، آن را نادیده می‌گیریم (دسته‌ی شخصی کاربر است).
- *
- * خروجی: نگاشت نام استاندارد → ID دسته‌ی استاندارد.
- */
-async function ensureStandardCategories(
-  tx: Tx
-): Promise<Map<string, string>> {
-  const standardIdMap = new Map<string, string>();
+function keyOf(name: string): string {
+  return normalizeCategoryName(name);
+}
+
+async function ensureStandardCategories(tx: Tx): Promise<StandardCategoryMap> {
+  logStep("گام ۱: تضمین دسته‌های استاندارد");
+
+  const standardMap: StandardCategoryMap = new Map();
+
+  const existingStandardCategories = await tx.category.findMany({
+    where: { isDefault: true, userId: null },
+    include: {
+      subCategories: {
+        where: { userId: null },
+        select: { id: true, name: true, isDefault: true, userId: true },
+      },
+    },
+  });
+
+  let createdCount = 0;
 
   for (const catDef of DEFAULT_CATEGORIES) {
-    /* جستجوی دسته‌ی استاندارد با نام دقیق، isDefault=true، userId=NULL */
-    let existing = await tx.category.findFirst({
-      where: {
+    const normalized = keyOf(catDef.name);
+
+    const existing = existingStandardCategories.find(
+      (c) => keyOf(c.name) === normalized
+    );
+
+    if (existing) {
+      standardMap.set(normalized, existing.id);
+      continue;
+    }
+
+    const created = await tx.category.create({
+      data: {
         name: catDef.name,
+        icon: catDef.icon,
         isDefault: true,
         userId: null,
       },
-      include: { subCategories: { select: { id: true, name: true } } },
     });
 
-    if (!existing) {
-      /* اگر نبود، بساز */
-      existing = await tx.category.create({
-        data: {
-          name: catDef.name,
-          icon: catDef.icon,
-          isDefault: true,
-          userId: null,
-        },
-        include: { subCategories: { select: { id: true, name: true } } },
-      });
-      logOk(`دسته‌ی استاندارد ساخته شد: "${catDef.name}"`);
-    } else {
-      /* اگر بود، آیکون را به‌روزرسانی کن تا با استاندارد همخوان باشد */
-      if (existing.icon !== catDef.icon) {
-        await tx.category.update({
-          where: { id: existing.id },
-          data: { icon: catDef.icon },
-        });
-        logInfo(`آیکون دسته‌ی "${catDef.name}" به‌روزرسانی شد: ${catDef.icon}`);
-      }
-    }
-
-    standardIdMap.set(catDef.name, existing.id);
+    standardMap.set(normalized, created.id);
+    createdCount++;
+    logOk(`دسته ساخته شد: "${catDef.name}"`);
   }
 
-  return standardIdMap;
+  logInfo(`خلاصه: ${createdCount} دسته‌ی استاندارد جدید ایجاد شد`);
+  return standardMap;
 }
 
-/* ═══════════════════ پاکسازی دسته‌های تکراری ═══════════════════ */
+function pickSurvivor(
+  group: Array<{
+    id: string;
+    name: string;
+    isDefault: boolean;
+    userId: string | null;
+  }>,
+  standardIdMap: StandardCategoryMap
+) {
+  const normalized = keyOf(group[0].name);
+  const standardId = standardIdMap.get(normalized);
 
-/**
- * برای هر دسته‌ی غیر استاندارد:
- *  ۱. نام را نرمال‌سازی کن → نام استاندارد
- *  ۲. دسته‌ی اصلی = دسته‌ی استاندارد متناظر
- *  ۳. همه‌ی Expenseها را به دسته‌ی اصلی منتقل کن
- *  ۴. SubCategoryها را به دسته‌ی اصلی منتقل کن یا ادغام کن
- *  ۵. دسته‌ی قدیمی را حذف کن
- */
+  if (standardId) {
+    const standard = group.find((item) => item.id === standardId);
+    if (standard) return standard;
+  }
+
+  const defaultCandidate = group.find((item) => item.isDefault && item.userId === null);
+  return defaultCandidate ?? group[0];
+}
+
 async function cleanupDuplicateCategories(
   tx: Tx,
-  standardIdMap: Map<string, string>
+  standardIdMap: StandardCategoryMap
 ): Promise<{ mergedCount: number; movedExpenses: number; movedSubs: number }> {
+  logStep("گام ۲: ادغام دسته‌های تکراری");
+
+  const categories = await tx.category.findMany({
+    where: { userId: null },
+    include: {
+      subCategories: {
+        where: { userId: null },
+        select: { id: true, name: true, isDefault: true, userId: true },
+      },
+    },
+  });
+
+  const groups = new Map<string, typeof categories>();
+  for (const category of categories) {
+    const normalized = keyOf(category.name);
+    const list = groups.get(normalized) ?? [];
+    list.push(category);
+    groups.set(normalized, list);
+  }
+
   let mergedCount = 0;
   let movedExpenses = 0;
   let movedSubs = 0;
 
-  /* دریافت همه‌ی دسته‌ها به‌جز دسته‌های استاندارد */
-  const standardIds = new Set(standardIdMap.values());
+  for (const [normalized, group] of groups.entries()) {
+    if (group.length < 2) continue;
 
-  const allCategories = await tx.category.findMany({
-    include: {
-      _count: { select: { expenses: true } },
-      subCategories: { select: { id: true, name: true } },
-    },
-  });
+    const survivor = pickSurvivor(group, standardIdMap);
+    const survivorSubs = await tx.subCategory.findMany({
+      where: { categoryId: survivor.id, userId: null },
+      select: { id: true, name: true },
+    });
 
-  const nonStandardCategories = allCategories.filter(
-    (c) => !standardIds.has(c.id)
-  );
+    const survivorSubMap = new Map(
+      survivorSubs.map((sub) => [keyOf(sub.name), sub] as const)
+    );
 
-  logInfo(`تعداد دسته‌های غیر استاندارد برای بررسی: ${nonStandardCategories.length}`);
+    logInfo(`ادغام گروه "${normalized}" → دسته‌ی نگهدارنده: "${survivor.name}"`);
 
-  for (const cat of nonStandardCategories) {
-    const standardName = normalizeCategoryName(cat.name);
+    for (const duplicate of group) {
+      if (duplicate.id === survivor.id) continue;
 
-    /* اگر نام نرمال‌شده استاندارد است، با دسته‌ی استاندارد ادغام کن */
-    if (STANDARD_CATEGORY_NAMES.has(standardName)) {
-      const mainId = standardIdMap.get(standardName)!;
+      const catExpenseMove = await tx.expense.updateMany({
+        where: { categoryId: duplicate.id },
+        data: { categoryId: survivor.id },
+      });
+      movedExpenses += catExpenseMove.count;
 
-      logStep(`ادغام دسته‌ی "${cat.name}" → "${standardName}"`);
-
-      /* ۱. انتقال SubCategoryها به دسته‌ی اصلی */
-      for (const sub of cat.subCategories) {
-        /* آیا زیردسته‌ی هم‌نام در دسته‌ی اصلی وجود دارد؟ */
-        const existingSub = await tx.subCategory.findFirst({
-          where: { name: sub.name, categoryId: mainId },
-        });
+      for (const sub of duplicate.subCategories) {
+        const subKey = keyOf(sub.name);
+        const existingSub = survivorSubMap.get(subKey);
 
         if (existingSub) {
-          /* زیردسته‌ی مشابه وجود دارد → Expenseها را منتقل کن و این زیردسته را حذف کن */
-          const moved = await tx.expense.updateMany({
+          const subExpenseMove = await tx.expense.updateMany({
             where: { subCategoryId: sub.id },
             data: { subCategoryId: existingSub.id },
           });
-          if (moved.count > 0) {
-            logInfo(`  ${moved.count} Expense از زیردسته‌ی "${sub.name}" به زیردسته‌ی استاندارد منتقل شد`);
-            movedExpenses += moved.count;
-          }
+          movedExpenses += subExpenseMove.count;
+
           await tx.subCategory.delete({ where: { id: sub.id } });
-          logOk(`  زیردسته‌ی تکراری "${sub.name}" حذف شد (ادغام با زیردسته‌ی موجود)`);
-        } else {
-          /* زیردسته‌ی مشابه وجود ندارد → این زیردسته را به دسته‌ی اصلی منتقل کن */
-          await tx.subCategory.update({
-            where: { id: sub.id },
-            data: { categoryId: mainId },
-          });
-          logOk(`  زیردسته‌ی "${sub.name}" به دسته‌ی "${standardName}" منتقل شد`);
           movedSubs++;
+          continue;
         }
-      }
 
-      /* ۲. انتقال Expenseهایی که هنوز به دسته‌ی قدیمی متصل‌اند (بدون زیردسته یا زیردسته‌ی حذف‌نشده) */
-      const remainingExpenses = await tx.expense.updateMany({
-        where: { categoryId: cat.id },
-        data: { categoryId: mainId },
-      });
-      if (remainingExpenses.count > 0) {
-        logInfo(`  ${remainingExpenses.count} Expense به دسته‌ی "${standardName}" منتقل شد`);
-        movedExpenses += remainingExpenses.count;
-      }
-
-      /* ۳. حذف دسته‌ی قدیمی (حالا که همه‌ی روابط منتقل شده‌اند) */
-      await tx.category.delete({ where: { id: cat.id } });
-      logOk(`  دسته‌ی قدیمی "${cat.name}" حذف شد`);
-      mergedCount++;
-    } else {
-      /* نام نرمال‌شده استاندارد نیست → یک دسته‌ی شخصی یا غیرمعمول است.
-         اگر Expense دارد، آن را نگه می‌داریم (دسته‌ی شخصی کاربر).
-         اگر Expense ندارد و isDefault=true است، حذفش می‌کنیم (دسته‌ی پیش‌فرض اضافی). */
-      if (cat._count.expenses === 0 && cat.isDefault && cat.userId === null) {
-        /* ابتدا زیردسته‌هایش را بررسی کنیم — اگر زیردسته‌ای Expense دارد، نباید حذف شود */
-        const subsWithExpenses = await tx.subCategory.count({
-          where: { categoryId: cat.id, expenses: { some: {} } },
+        await tx.subCategory.update({
+          where: { id: sub.id },
+          data: {
+            categoryId: survivor.id,
+            isDefault: sub.isDefault,
+            userId: sub.userId,
+          },
         });
-        if (subsWithExpenses === 0) {
-          await tx.category.delete({ where: { id: cat.id } });
-          logWarn(`  دسته‌ی پیش‌فرض بدون استفاده "${cat.name}" حذف شد`);
-          mergedCount++;
-        } else {
-          logInfo(`  دسته‌ی "${cat.name}" نگه داشته شد (زیردسته‌هایش Expense دارند)`);
-        }
-      } else {
-        logInfo(`  دسته‌ی "${cat.name}" نگه داشته شد (دسته‌ی شخصی یا دارای Expense)`);
+
+        survivorSubMap.set(subKey, { id: sub.id, name: sub.name });
       }
+
+      await tx.category.delete({ where: { id: duplicate.id } });
+      mergedCount++;
     }
   }
+
+  logOk(
+    `${mergedCount} دسته‌ی تکراری ادغام/حذف شد | ${movedExpenses} Expense منتقل شد | ${movedSubs} زیردسته حذف شد`
+  );
 
   return { mergedCount, movedExpenses, movedSubs };
 }
 
-/* ═══════════════════ پاکسازی زیردسته‌های تکراری ═══════════════════ */
-
-/**
- * داخل هر دسته‌ی استاندارد، اگر چند زیردسته‌ی هم‌نام وجود داشت
- * (مثلاً بعد از انتقال‌ها)، آنها را ادغام کن.
- */
 async function cleanupDuplicateSubCategories(
-  tx: Tx,
-  standardIdMap: Map<string, string>
-): Promise<{ mergedSubsCount: number }> {
+  tx: Tx
+): Promise<{ mergedSubsCount: number; movedExpenses: number }> {
+  logStep("گام ۳: ادغام زیردسته‌های تکراری");
+
+  const subCategories = await tx.subCategory.findMany({
+    where: { userId: null },
+    select: { id: true, name: true, categoryId: true, isDefault: true, userId: true },
+  });
+
+  const groups = new Map<string, typeof subCategories>();
+  for (const sub of subCategories) {
+    const normalized = `${sub.categoryId}::${keyOf(sub.name)}`;
+    const list = groups.get(normalized) ?? [];
+    list.push(sub);
+    groups.set(normalized, list);
+  }
+
   let mergedSubsCount = 0;
+  let movedExpenses = 0;
 
-  for (const [catName, catId] of standardIdMap.entries()) {
-    /* دریافت همه‌ی زیردسته‌های این دسته */
-    const subs = await tx.subCategory.findMany({
-      where: { categoryId: catId },
-      include: { _count: { select: { expenses: true } } },
-    });
+  for (const [groupKey, group] of groups.entries()) {
+    if (group.length < 2) continue;
 
-    /* گروه‌بندی بر اساس نام */
-    const byName = new Map<string, typeof subs>();
-    for (const sub of subs) {
-      const arr = byName.get(sub.name) ?? [];
-      arr.push(sub);
-      byName.set(sub.name, arr);
-    }
+    const survivor =
+      group.find((item) => item.isDefault && item.userId === null) ?? group[0];
 
-    for (const [subName, group] of byName.entries()) {
-      if (group.length <= 1) continue;
+    logInfo(`ادغام زیردسته‌های تکراری: ${groupKey} → نگهدارنده "${survivor.name}"`);
 
-      /* انتخاب زیردسته‌ی اصلی: بیشترین Expense */
-      group.sort((a, b) => b._count.expenses - a._count.expenses);
-      const mainSub = group[0];
-      const dups = group.slice(1);
+    for (const duplicate of group) {
+      if (duplicate.id === survivor.id) continue;
 
-      logStep(`ادغام زیردسته‌ی تکراری "${catName} / ${subName}"`);
+      const expenseMove = await tx.expense.updateMany({
+        where: { subCategoryId: duplicate.id },
+        data: { subCategoryId: survivor.id },
+      });
+      movedExpenses += expenseMove.count;
 
-      for (const dup of dups) {
-        /* انتقال Expenseها به زیردسته‌ی اصلی */
-        const moved = await tx.expense.updateMany({
-          where: { subCategoryId: dup.id },
-          data: { subCategoryId: mainSub.id },
-        });
-        if (moved.count > 0) {
-          logInfo(`  ${moved.count} Expense منتقل شد`);
-        }
-        await tx.subCategory.delete({ where: { id: dup.id } });
-        logOk(`  زیردسته‌ی تکراری حذف شد`);
-        mergedSubsCount++;
-      }
+      await tx.subCategory.delete({ where: { id: duplicate.id } });
+      mergedSubsCount++;
     }
   }
 
-  return { mergedSubsCount };
+  logOk(
+    `${mergedSubsCount} زیردسته‌ی تکراری ادغام شد | ${movedExpenses} Expense منتقل شد`
+  );
+
+  return { mergedSubsCount, movedExpenses };
 }
 
-/* ═══════════════════ تضمین وجود زیردسته‌های استاندارد ═══════════════════ */
-
-/**
- * برای هر دسته‌ی استاندارد، مطمئن می‌شود که همه‌ی زیردسته‌های
- * تعریف‌شده در categories-data.ts وجود دارند. اگر نبودند، ساخته می‌شوند.
- */
 async function ensureStandardSubCategories(
   tx: Tx,
-  standardIdMap: Map<string, string>
-): Promise<void> {
+  standardIdMap: StandardCategoryMap
+): Promise<number> {
+  logStep("گام ۴: تضمین وجود زیردسته‌های استاندارد");
+
+  let createdCount = 0;
+
   for (const catDef of DEFAULT_CATEGORIES) {
-    const catId = standardIdMap.get(catDef.name);
-    if (!catId) continue;
+    const categoryId = standardIdMap.get(keyOf(catDef.name));
+    if (!categoryId) continue;
+
+    const existingSubs = await tx.subCategory.findMany({
+      where: { categoryId, userId: null },
+      select: { name: true },
+    });
+
+    const existingSet = new Set(existingSubs.map((s) => keyOf(s.name)));
 
     for (const subName of catDef.subCategories) {
-      const existing = await tx.subCategory.findFirst({
-        where: { name: subName, categoryId: catId },
+      const normalizedSub = keyOf(subName);
+      if (existingSet.has(normalizedSub)) continue;
+
+      await tx.subCategory.create({
+        data: {
+          name: subName,
+          categoryId,
+          isDefault: true,
+          userId: null,
+        },
       });
-      if (!existing) {
-        await tx.subCategory.create({
-          data: {
-            name: subName,
-            categoryId: catId,
-            isDefault: true,
-            userId: null,
-          },
-        });
-        logOk(`زیردسته‌ی استاندارد ساخته شد: "${catDef.name} / ${subName}"`);
-      }
+
+      existingSet.add(normalizedSub);
+      createdCount++;
+      logOk(`زیردسته ساخته شد: "${catDef.name} / ${subName}"`);
     }
   }
+
+  logInfo(`خلاصه: ${createdCount} زیردسته‌ی استاندارد جدید ایجاد شد`);
+  return createdCount;
 }
 
-/* ═══════════════════ گزارش نهایی ═══════════════════ */
+async function printFinalReport(tx: Tx) {
+  const [categoryCount, subCategoryCount, expenseCount] = await Promise.all([
+    tx.category.count(),
+    tx.subCategory.count(),
+    tx.expense.count(),
+  ]);
 
-async function printFinalReport(tx: Tx): Promise<void> {
-  const totalCategories = await tx.category.count();
-  const totalSubs = await tx.subCategory.count();
-  const totalExpenses = await tx.expense.count();
-  const totalUsers = await tx.user.count();
-
-  console.log(`\n${"═".repeat(60)}`);
-  console.log("  گزارش نهایی وضعیت دیتابیس");
-  console.log(`${"═".repeat(60)}`);
-  console.log(`  تعداد کاربران:    ${totalUsers}`);
-  console.log(`  تعداد دسته‌ها:    ${totalCategories}`);
-  console.log(`  تعداد زیردسته‌ها: ${totalSubs}`);
-  console.log(`  تعداد هزینه‌ها:   ${totalExpenses}`);
-  console.log(`${"═".repeat(60)}\n`);
-
-  /* لیست نهایی دسته‌ها */
-  const cats = await tx.category.findMany({
-    include: { _count: { select: { expenses: true, subCategories: true } } },
-    orderBy: { name: "asc" },
-  });
-  console.log("  لیست دسته‌های نهایی:");
-  for (const c of cats) {
-    console.log(
-      `    • ${c.name} — ${c._count.subCategories} زیردسته، ${c._count.expenses} هزینه`
-    );
-  }
-  console.log("");
+  console.log(`\n${colors.gray}گزارش نهایی:${colors.reset}`);
+  console.log(`  دسته‌ها:     ${categoryCount}`);
+  console.log(`  زیردسته‌ها:  ${subCategoryCount}`);
+  console.log(`  Expenseها:   ${expenseCount}`);
 }
-
-/* ═══════════════════ تابع اصلی ═══════════════════ */
 
 async function main() {
-  console.log(`${"═".repeat(60)}`);
-  console.log("  پاکسازی دسته‌بندی‌های تکراری");
-  console.log(`${"═".repeat(60)}\n`);
+  console.log("═══════════════════════════════════════════════════");
+  console.log("  پاکسازی دسته‌بندی‌های تکراری (PostgreSQL)");
+  console.log("═══════════════════════════════════════════════════");
 
-  /* ۱. پشتیبان‌گیری */
-  const backupPath = backupDatabase();
-
-  /* ۲. اجرای کل cleanup در یک transaction */
-  logStep("شروع transaction");
   const result = await db.$transaction(
     async (tx) => {
-      /* ۲.۱. تضمین وجود دسته‌های استاندارد */
-      logStep("گام ۱: تضمین وجود دسته‌های استاندارد");
       const standardIdMap = await ensureStandardCategories(tx);
-      logOk(`${standardIdMap.size} دسته‌ی استاندارد تضمین شد`);
-
-      /* ۲.۲. پاکسازی دسته‌های تکراری */
-      logStep("گام ۲: ادغام دسته‌های تکراری");
       const catResult = await cleanupDuplicateCategories(tx, standardIdMap);
-      logOk(
-        `${catResult.mergedCount} دسته‌ی تکراری ادغام/حذف شد | ` +
-          `${catResult.movedExpenses} Expense منتقل شد | ` +
-          `${catResult.movedSubs} زیردسته منتقل شد`
-      );
-
-      /* ۲.۳. پاکسازی زیردسته‌های تکراری داخل هر دسته */
-      logStep("گام ۳: ادغام زیردسته‌های تکراری");
-      const subResult = await cleanupDuplicateSubCategories(tx, standardIdMap);
-      logOk(`${subResult.mergedSubsCount} زیردسته‌ی تکراری ادغام شد`);
-
-      /* ۲.۴. تضمین وجود زیردسته‌های استاندارد */
-      logStep("گام ۴: تضمین وجود زیردسته‌های استاندارد");
-      await ensureStandardSubCategories(tx, standardIdMap);
-
-      /* ۲.۵. گزارش نهایی داخل transaction */
+      const subResult = await cleanupDuplicateSubCategories(tx);
+      const stdSubCreated = await ensureStandardSubCategories(tx, standardIdMap);
       await printFinalReport(tx);
 
       return {
         ...catResult,
         ...subResult,
+        stdSubCreated,
       };
     },
     {
-      timeout: 60000, /* ۶۰ ثانیه */
+      timeout: 60000,
     }
   );
 
-  logStep("پایان موفق");
   console.log(`\n${colors.green}✓ پاکسازی با موفقیت انجام شد.${colors.reset}`);
   console.log(`  دسته‌های ادغام/حذف شده: ${result.mergedCount}`);
   console.log(`  زیردسته‌های ادغام شده: ${result.mergedSubsCount}`);
   console.log(`  Expenseهای منتقل شده: ${result.movedExpenses}`);
-  console.log(`  پشتیبان دیتابیس: ${backupPath}`);
-  console.log(`\n${colors.gray}در صورت بروز مشکل، می‌توانید فایل پشتیبان را به dev.db برگردانید.${colors.reset}`);
+  console.log(`  زیردسته‌های استاندارد جدید: ${result.stdSubCreated}`);
 }
 
 main()
-  .catch((e) => {
-    logErr(`خطا در اجرای پاکسازی: ${e.message}`);
+  .catch((e: unknown) => {
+    const message = e instanceof Error ? e.message : String(e);
+    logErr(`خطا در اجرای پاکسازی: ${message}`);
     console.error(e);
     process.exit(1);
   })

@@ -16,7 +16,7 @@
  *  یا:
  *    npx tsx prisma/seed.ts
  */
-
+import "dotenv/config";
 import * as path from "path";
 import * as dotenv from "dotenv";
 dotenv.config({ path: path.resolve(__dirname, "../.env"), override: true });

@@ -1,65 +1,56 @@
 /**
  * ════════════════════════════════════════════════════════════════
- *  Seed داده‌های تستی داشبورد — Idempotent
+ *  Seed داده‌های تستی داشبورد — سازگار با PostgreSQL
  * ════════════════════════════════════════════════════════════════
  *
- *  این اسکریپت داده‌های تستی برای داشبورد ایجاد می‌کند:
- *  - کاربر تستی (اگر هیچ کاربری وجود نداشت)
- *  - دسته‌بندی‌ها و زیردسته‌های استاندارد (از منبع واحد categories-data.ts)
- *  - هزینه‌های نمونه‌ی ماه جاری و ماه قبل شمسی
- *
- *  ویژگی Idempotency:
- *  - چند بار اجرا شود، نتیجه نهایی همیشه یکسان است.
- *  - هیچ دسته‌ی تکراری ایجاد نمی‌کند.
- *  - هیچ هزینه‌ی تکراری ایجاد نمی‌کند (بر اساس userId+description+amount).
- *
- *  نکته: این اسکریپت از همان منبع categories-data.ts استفاده می‌کند
- *  که seed.ts — هیچ اختلافی بین دو seed در تعریف دسته‌بندی‌ها وجود ندارد.
+ *  این نسخه، وابستگی SQLite را حذف می‌کند و با Prisma + PostgreSQL اجرا می‌شود.
+ *  کارهایی که انجام می‌دهد:
+ *  - اگر هیچ کاربری وجود نداشت، یک کاربر تستی می‌سازد
+ *  - دسته‌بندی‌ها و زیردسته‌های استاندارد را به‌صورت idempotent می‌سازد
+ *  - هزینه‌های نمونه‌ی ماه جاری و ماه قبل را به داشبورد اضافه می‌کند
  *
  *  نحوه اجرا (از ریشه‌ی پروژه):
  *    npx tsx prisma/seed-dashboard.ts
- *
- *  پیش‌نیاز: فایل dev.db وجود داشته باشد (حداقل یک‌بار
- *  npx prisma db push اجرا شده باشد).
  */
 
 import * as path from "path";
 import * as dotenv from "dotenv";
-dotenv.config({ path: path.resolve(__dirname, "../.env"), override: true });
+
+dotenv.config({
+  path: path.resolve(__dirname, "../.env"),
+  override: true,
+});
 
 import { PrismaClient } from "../src/generated/prisma/client";
-import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
+import { PrismaPg } from "@prisma/adapter-pg";
+
+const adapter = new PrismaPg({
+  connectionString: process.env.DATABASE_URL!,
+});
+
+const db = new PrismaClient({
+  adapter,
+});
 import {
-  DEFAULT_CATEGORIES,
   CURRENT_MONTH_SAMPLE_EXPENSES,
+  DEFAULT_CATEGORIES,
   PREVIOUS_MONTH_SAMPLE_EXPENSES,
   type SampleExpenseDef,
 } from "./categories-data";
-
-/* ═══════════════════ راه‌اندازی Prisma ═══════════════════ */
-
-const adapter = new PrismaBetterSqlite3({
-  url: process.env.DATABASE_URL || "file:./dev.db",
-});
-const db = new PrismaClient({ adapter });
-
-/* ═══════════════════ لاگ‌گذاری رنگی ═══════════════════ */
 
 const colors = {
   reset: "\x1b[0m",
   green: "\x1b[32m",
   yellow: "\x1b[33m",
-  red: "\x1b[31m",
   cyan: "\x1b[36m",
   gray: "\x1b[90m",
 };
+
 const logOk = (m: string) => console.log(`${colors.green}✓${colors.reset} ${m}`);
 const logInfo = (m: string) => console.log(`${colors.cyan}ℹ${colors.reset} ${m}`);
 const logWarn = (m: string) => console.log(`${colors.yellow}⚠${colors.reset} ${m}`);
 const logStep = (m: string) =>
   console.log(`\n${colors.cyan}── ${m} ──${colors.reset}`);
-
-/* ═══════════════════ گام ۱: یافتن یا ایجاد کاربر ═══════════════════ */
 
 async function findOrCreateUser(): Promise<{ id: string; name: string; email: string }> {
   const users = await db.user.findMany({
@@ -84,17 +75,11 @@ async function findOrCreateUser(): Promise<{ id: string; name: string; email: st
   return user;
 }
 
-/* ═══════════════════ گام ۲: Seed دسته‌بندی‌ها (idempotent) ═══════════════════ */
-
 interface CategoryMaps {
-  categoryMap: Map<string, string>; // نام دسته → ID
-  subCategoryMap: Map<string, Map<string, string>>; // نام دسته → (نام زیردسته → ID)
+  categoryMap: Map<string, string>;
+  subCategoryMap: Map<string, Map<string, string>>;
 }
 
-/**
- * ایجاد دسته‌بندی‌های پیش‌فرض استاندارد به‌صورت idempotent.
- * خروجی: نگاشت نام دسته → ID و نام زیردسته → ID
- */
 async function seedCategories(): Promise<CategoryMaps> {
   logStep("ایجاد دسته‌بندی‌های استاندارد");
 
@@ -105,7 +90,6 @@ async function seedCategories(): Promise<CategoryMaps> {
   let createdSubs = 0;
 
   for (const catDef of DEFAULT_CATEGORIES) {
-    /* جستجوی دسته‌ی استاندارد */
     let category = await db.category.findFirst({
       where: {
         name: catDef.name,
@@ -131,45 +115,36 @@ async function seedCategories(): Promise<CategoryMaps> {
 
     categoryMap.set(catDef.name, category.id);
 
-    /* ایجاد زیردسته‌ها به‌صورت idempotent */
     const subMap = new Map<string, string>();
-    const existingSubNames = new Set(category.subCategories.map((s) => s.name));
 
     for (const subName of catDef.subCategories) {
       const existingSub = category.subCategories.find((s) => s.name === subName);
       if (existingSub) {
         subMap.set(subName, existingSub.id);
-      } else {
-        const createdSub = await db.subCategory.create({
-          data: {
-            name: subName,
-            categoryId: category.id,
-            isDefault: true,
-            userId: null,
-          },
-        });
-        subMap.set(subName, createdSub.id);
-        logOk(`زیردسته ساخته شد: "${catDef.name} / ${subName}"`);
-        createdSubs++;
+        continue;
       }
+
+      const createdSub = await db.subCategory.create({
+        data: {
+          name: subName,
+          categoryId: category.id,
+          isDefault: true,
+          userId: null,
+        },
+      });
+
+      subMap.set(subName, createdSub.id);
+      logOk(`زیردسته ساخته شد: "${catDef.name} / ${subName}"`);
+      createdSubs++;
     }
 
     subCategoryMap.set(catDef.name, subMap);
   }
 
-  logInfo(
-    `خلاصه: ${createdCats} دسته‌ی جدید، ${createdSubs} زیردسته‌ی جدید`
-  );
-
+  logInfo(`خلاصه: ${createdCats} دسته‌ی جدید، ${createdSubs} زیردسته‌ی جدید`);
   return { categoryMap, subCategoryMap };
 }
 
-/* ═══════════════════ گام ۳: Seed هزینه‌های نمونه (idempotent) ═══════════════════ */
-
-/**
- * تولید لیست هزینه‌های نمونه از تعاریف categories-data.ts.
- * تبدیل نام دسته/زیردسته به ID.
- */
 function buildExpenses(
   userId: string,
   maps: CategoryMaps
@@ -186,6 +161,7 @@ function buildExpenses(
     ...CURRENT_MONTH_SAMPLE_EXPENSES,
     ...PREVIOUS_MONTH_SAMPLE_EXPENSES,
   ];
+
   const now = new Date();
   const result: {
     description: string;
@@ -206,7 +182,6 @@ function buildExpenses(
 
     const date = new Date(now);
     date.setDate(date.getDate() - item.daysAgo);
-    /* ساعت ثابت برای قابل‌بازتولید بودن (به‌جای random) */
     date.setHours(10, 0, 0, 0);
 
     result.push({
@@ -223,14 +198,7 @@ function buildExpenses(
   return result;
 }
 
-/**
- * ایجاد هزینه‌های نمونه به‌صورت idempotent.
- * یک هزینه تکراری محسوب می‌شود اگر userId + description + amount یکسان باشد.
- */
-async function seedExpenses(
-  userId: string,
-  maps: CategoryMaps
-): Promise<void> {
+async function seedExpenses(userId: string, maps: CategoryMaps): Promise<void> {
   logStep("ایجاد هزینه‌های نمونه");
 
   const expenses = buildExpenses(userId, maps);
@@ -238,7 +206,6 @@ async function seedExpenses(
   let skippedCount = 0;
 
   for (const exp of expenses) {
-    /* بررسی تکرار */
     const exists = await db.expense.findFirst({
       where: {
         userId: exp.userId,
@@ -246,6 +213,7 @@ async function seedExpenses(
         amount: exp.amount,
       },
     });
+
     if (exists) {
       skippedCount++;
       continue;
@@ -261,14 +229,14 @@ async function seedExpenses(
   );
 }
 
-/* ═══════════════════ گزارش نهایی ═══════════════════ */
-
 async function printReport() {
   logStep("گزارش نهایی");
-  const catCount = await db.category.count();
-  const subCount = await db.subCategory.count();
-  const expCount = await db.expense.count();
-  const userCount = await db.user.count();
+  const [catCount, subCount, expCount, userCount] = await Promise.all([
+    db.category.count(),
+    db.subCategory.count(),
+    db.expense.count(),
+    db.user.count(),
+  ]);
 
   console.log(`  کاربران:     ${userCount}`);
   console.log(`  دسته‌ها:     ${catCount}`);
@@ -276,36 +244,23 @@ async function printReport() {
   console.log(`  هزینه‌ها:    ${expCount}`);
 }
 
-/* ═══════════════════ اجرای اصلی ═══════════════════ */
-
 async function main() {
   console.log("═══════════════════════════════════════════════════");
-  console.log("  Seed داده‌های تستی داشبورد (Idempotent)");
+  console.log("  Seed داده‌های تستی داشبورد (PostgreSQL)");
   console.log("═══════════════════════════════════════════════════\n");
 
-  /* گام ۱: کاربر */
   logStep("بررسی کاربر");
   const user = await findOrCreateUser();
 
-  /* گام ۲: دسته‌بندی‌ها */
   const maps = await seedCategories();
-
-  /* گام ۳: هزینه‌ها */
   await seedExpenses(user.id, maps);
-
-  /* گزارش */
   await printReport();
 
-  console.log(
-    `\n${colors.green}✓ Seed داشبورد با موفقیت انجام شد.${colors.reset}`
-  );
+  console.log(`\n${colors.green}✓ Seed داشبورد با موفقیت انجام شد.${colors.reset}`);
 }
 
 main()
-  .catch((e) => {
-    console.error("❌ خطا در اجرای seed:", e);
-    process.exit(1);
-  })
+  .catch(console.error)
   .finally(async () => {
     await db.$disconnect();
   });

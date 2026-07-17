@@ -18,7 +18,9 @@ const PROTECTED_PREFIX = [
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const sessionCookie = getSessionCookie(request);
+  const sessionCookie =
+  request.cookies.get("expense-tracker.session_token")?.value ??
+  request.cookies.get("__Secure-expense-tracker.session_token")?.value;
 
   const isAuthPage = AUTH_PAGES.some((p) => pathname.startsWith(p));
   const isProtected = PROTECTED_PREFIX.some((p) => pathname.startsWith(p));

@@ -48,12 +48,12 @@ export const auth = betterAuth({
 
   // تنظیمات امنیتی پیشرفته
   advanced: {
-    cookiePrefix: "expense-tracker",
-    crossSubDomainCookies: {
-      enabled: false,
-    },
-    useSecureCookies: process.env.NODE_ENV === "production",
+  cookiePrefix: "expense-tracker",
+  crossSubDomainCookies: {
+    enabled: false,
   },
+  useSecureCookies: false,
+},
 });
 
 export type Session = typeof auth.$Infer.Session;
